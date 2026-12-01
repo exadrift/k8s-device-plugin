@@ -1,0 +1,39 @@
+name: CI - Build Images
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build-images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: device-plugin
+            target: build-device-plugin
+          - name: labeller
+            target: build-labeller
+          - name: ubi-device-plugin
+            target: build-ubi-device-plugin
+          - name: ubi-labeller
+            target: build-ubi-labeller
+    name: build (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: exadrift/github-actions/is-default@is-default-v1
+        id: is-default
+
+      - uses: exadrift/github-actions/versioning@versioning-v1
+        id: versioning
+
+      - name: Build ${{ matrix.name }}
+        run: IMAGE_VERSION=${{ steps.versioning.outputs.version }} make ${{ matrix.target }}
