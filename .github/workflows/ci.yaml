@@ -54,3 +54,9 @@ jobs:
 
           echo "publishing docker image"
           docker push --all-tags ${IMAGE_REPO}
+
+      - if: ${{ steps.is-default.outputs.is-default == 'true' }}
+        uses: exadrift/github-actions/release@release-v1
+        with:
+          tags: ${{ matrix.name }}/${{ steps.versioning.outputs.version }}
+          description: release of ${{ matrix.name }}
