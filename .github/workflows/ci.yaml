@@ -39,31 +39,35 @@ jobs:
       - name: Validate Helm chart versions
         run: |
           set -euo pipefail
-          
+
           # Read version from versioning step
           EXPECTED_VERSION=${{ steps.versioning.outputs.version }}
           EXPECTED_LBL_VERSION="labeller-${{ steps.versioning.outputs.version }}"
-          
+
           # Read versions from Helm values.yaml
           DP_TAG=$(grep -A4 "^dp:" helm/amd-gpu/values.yaml | grep "tag:" | sed 's/.*tag: *"\(.*\)".*/\1/')
           LBL_TAG=$(grep -A4 "^lbl:" helm/amd-gpu/values.yaml | grep "tag:" | sed 's/.*tag: *"\(.*\)".*/\1/')
-          
+
           echo "Expected dp.image.tag: ${EXPECTED_VERSION}"
           echo "Actual dp.image.tag: ${DP_TAG}"
           echo "Expected lbl.image.tag: ${EXPECTED_LBL_VERSION}"
           echo "Actual lbl.image.tag: ${LBL_TAG}"
-          
+
           if [ "${DP_TAG}" != "${EXPECTED_VERSION}" ]; then
             echo "ERROR: dp.image.tag (${DP_TAG}) does not match expected version (${EXPECTED_VERSION})"
             exit 1
           fi
-          
+
           if [ "${LBL_TAG}" != "${EXPECTED_LBL_VERSION}" ]; then
             echo "ERROR: lbl.image.tag (${LBL_TAG}) does not match expected version (${EXPECTED_LBL_VERSION})"
             exit 1
           fi
-          
+
           echo "Helm chart versions are valid and match the expected versions."
+
+      - name: list built image(s)
+        run: |
+          docker image ls
 
       - uses: docker/login-action@v4
         if: ${{ steps.is-default.outputs.is-default == 'true' }}
