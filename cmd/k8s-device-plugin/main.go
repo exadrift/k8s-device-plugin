@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/ROCm/k8s-device-plugin/internal/pkg/amdgpu"
@@ -72,12 +73,18 @@ func main() {
 		glog.Infof("Loaded %d GPU products from %s", len(products), naming.IDsPath)
 	}
 
-	l := plugin.AMDGPULister{
-		ResUpdateChan: make(chan dpm.PluginNameList),
-		Heartbeat:     make(chan bool),
-		Strategy:      strategy,
-		Products:      products,
+	// Read GPU_REPLICAS from environment variable (default to 1)
+	replicas := 1
+	if envReplicas := os.Getenv("GPU_REPLICAS"); envReplicas != "" {
+		if r, err := strconv.Atoi(envReplicas); err == nil && r > 0 {
+			replicas = r
+			glog.Infof("GPU_REPLICAS set to %d from environment", replicas)
+		} else {
+			glog.Warningf("Invalid GPU_REPLICAS value %q, using default 1", envReplicas)
+		}
 	}
+
+	l := plugin.NewAMDGPULister(strategy, products, replicas)
 	manager := dpm.NewManager(&l)
 
 	if pulse > 0 {
