@@ -30,7 +30,7 @@ ALPINE_BASE_IMG ?= alpine:3.23.5
 OUTPUT_DIR ?= ./dist
 TAR_DIR ?= $(OUTPUT_DIR)/tarballs
 
-.PHONY: all build-all save-all clean help update-versions
+.PHONY: all build-all save-all clean help update-versions verify-versions
 .PHONY: build-device-plugin build-labeller build-ubi-device-plugin build-ubi-labeller
 .PHONY: save-device-plugin save-labeller save-ubi-device-plugin save-ubi-labeller
 
@@ -124,6 +124,32 @@ update-versions:
 	yq -y -i ".lbl.image.tag = \"labeller-$$VERSION\"" helm/amd-gpu/values.yaml; \
 	echo "Versions updated successfully!";
 
+# Verify versions match VERSION file
+verify-versions:
+	@VERSION=$$(cat VERSION); \
+	echo "Verifying versions match $$VERSION..."; \
+	CHART_VERSION=$$(yq '.version' helm/amd-gpu/Chart.yaml | tr -d '"'); \
+	CHART_APPVERSION=$$(yq '.appVersion' helm/amd-gpu/Chart.yaml | tr -d '"'); \
+	DP_TAG=$$(yq '.dp.image.tag' helm/amd-gpu/values.yaml | tr -d '"'); \
+	LBL_TAG=$$(yq '.lbl.image.tag' helm/amd-gpu/values.yaml | tr -d '"'); \
+	if [ "$$CHART_VERSION" != "$$VERSION" ]; then \
+		echo "ERROR: Chart.yaml version ($$CHART_VERSION) does not match VERSION ($$VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$CHART_APPVERSION" != "$$VERSION" ]; then \
+		echo "ERROR: Chart.yaml appVersion ($$CHART_APPVERSION) does not match VERSION ($$VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$DP_TAG" != "$$VERSION" ]; then \
+		echo "ERROR: values.yaml dp.tag ($$DP_TAG) does not match VERSION ($$VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$LBL_TAG" != "labeller-$$VERSION" ]; then \
+		echo "ERROR: values.yaml lbl.tag ($$LBL_TAG) does not match labeller-$$VERSION"; \
+		exit 1; \
+	fi; \
+	echo "All versions verified successfully!";
+
 help:
 	@echo "ROCm K8s Device Plugin - Makefile targets"
 	@echo ""
@@ -149,6 +175,7 @@ help:
 	@echo "Other targets:"
 	@echo "  clean                  - Remove built images and tar.gz files"
 	@echo "  update-versions        - Update chart.yaml and values.yaml from VERSION file"
+	@echo "  verify-versions        - Verify chart.yaml and values.yaml match VERSION file"
 	@echo "  help                   - Show this help message"
 	@echo ""
 	@echo "Variables:"
