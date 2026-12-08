@@ -14,8 +14,8 @@ keywords:
   - hardware
   - gpu
 kubeVersion: '>= 1.18.0-0'
-version: 0.0.3
-appVersion: 0.0.3
+version: 0.0.4
+appVersion: 0.0.4
 dependencies:
   - name: node-feature-discovery
     version: '>= 0.8.1-0'

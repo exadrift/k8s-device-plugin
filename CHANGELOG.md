@@ -1,3 +1,5 @@
+# v0.0.4
+- connect env to setting for num GPU replicas
 # v0.0.3
 - lock chart version to overall version
 # v0.0.2
