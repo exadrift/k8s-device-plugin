@@ -8,7 +8,7 @@ dp:
   image:
     repository: exadrift/k8s-device-plugin
     # Overrides the image tag whose default is the chart appVersion.
-    tag: "0.0.2"
+    tag: "0.0.3"
   resources: {}
 
   # Number of replicas to expose for each GPU. Useful for sharing a single GPU
@@ -26,7 +26,7 @@ dp:
 lbl:
   image:
     repository: exadrift/k8s-device-plugin
-    tag: "labeller-0.0.2"
+    tag: "labeller-0.0.3"
   serviceAccount:
     annotations: {}
   securityContext:
