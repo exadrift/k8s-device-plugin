@@ -30,7 +30,7 @@ ALPINE_BASE_IMG ?= alpine:3.23.5
 OUTPUT_DIR ?= ./dist
 TAR_DIR ?= $(OUTPUT_DIR)/tarballs
 
-.PHONY: all build-all save-all clean help
+.PHONY: all build-all save-all clean help update-versions verify-versions
 .PHONY: build-device-plugin build-labeller build-ubi-device-plugin build-ubi-labeller
 .PHONY: save-device-plugin save-labeller save-ubi-device-plugin save-ubi-labeller
 
@@ -113,7 +113,43 @@ clean:
 	-rm -rf $(OUTPUT_DIR)
 	@echo "Cleanup complete"
 
-# Help target
+
+# Update chart version and image tags from VERSION file
+update-versions:
+	@VERSION=$$(cat VERSION); \
+	echo "Updating versions to $$VERSION..."; \
+	yq -y -i ".version = \"$$VERSION\"" helm/amd-gpu/Chart.yaml; \
+	yq -y -i ".appVersion = \"$$VERSION\"" helm/amd-gpu/Chart.yaml; \
+	yq -y -i ".dp.image.tag = \"$$VERSION\"" helm/amd-gpu/values.yaml; \
+	yq -y -i ".lbl.image.tag = \"labeller-$$VERSION\"" helm/amd-gpu/values.yaml; \
+	echo "Versions updated successfully!";
+
+# Verify versions match VERSION file
+verify-versions:
+	@VERSION=$$(cat VERSION); \
+	echo "Verifying versions match $$VERSION..."; \
+	CHART_VERSION=$$(yq '.version' helm/amd-gpu/Chart.yaml | tr -d '"'); \
+	CHART_APPVERSION=$$(yq '.appVersion' helm/amd-gpu/Chart.yaml | tr -d '"'); \
+	DP_TAG=$$(yq '.dp.image.tag' helm/amd-gpu/values.yaml | tr -d '"'); \
+	LBL_TAG=$$(yq '.lbl.image.tag' helm/amd-gpu/values.yaml | tr -d '"'); \
+	if [ "$$CHART_VERSION" != "$$VERSION" ]; then \
+		echo "ERROR: Chart.yaml version ($$CHART_VERSION) does not match VERSION ($$VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$CHART_APPVERSION" != "$$VERSION" ]; then \
+		echo "ERROR: Chart.yaml appVersion ($$CHART_APPVERSION) does not match VERSION ($$VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$DP_TAG" != "$$VERSION" ]; then \
+		echo "ERROR: values.yaml dp.tag ($$DP_TAG) does not match VERSION ($$VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$LBL_TAG" != "labeller-$$VERSION" ]; then \
+		echo "ERROR: values.yaml lbl.tag ($$LBL_TAG) does not match labeller-$$VERSION"; \
+		exit 1; \
+	fi; \
+	echo "All versions verified successfully!";
+
 help:
 	@echo "ROCm K8s Device Plugin - Makefile targets"
 	@echo ""
@@ -125,10 +161,10 @@ help:
 	@echo "  save-all               - Save all Docker images to tar.gz"
 	@echo ""
 	@echo "Individual build targets:"
-	@echo "  build-device-plugin    - Build Alpine device plugin (tag: $(DEVICE_PLUGIN_TAG))"
-	@echo "  build-labeller         - Build Alpine node labeller (tag: $(LABELLER_TAG))"
-	@echo "  build-ubi-device-plugin - Build UBI device plugin (tag: $(UBI_DEVICE_PLUGIN_TAG))"
-	@echo "  build-ubi-labeller     - Build UBI node labeller (tag: $(UBI_LABELLER_TAG))"
+	@echo "  build-device-plugin    - Build Alpine device plugin (tag: $$(DEVICE_PLUGIN_TAG))"
+	@echo "  build-labeller         - Build Alpine node labeller (tag: $$(LABELLER_TAG))"
+	@echo "  build-ubi-device-plugin - Build UBI device plugin (tag: $$(UBI_DEVICE_PLUGIN_TAG))"
+	@echo "  build-ubi-labeller     - Build UBI node labeller (tag: $$(UBI_LABELLER_TAG))"
 	@echo ""
 	@echo "Individual save targets:"
 	@echo "  save-device-plugin     - Build and save Alpine device plugin to tar.gz"
@@ -138,6 +174,8 @@ help:
 	@echo ""
 	@echo "Other targets:"
 	@echo "  clean                  - Remove built images and tar.gz files"
+	@echo "  update-versions        - Update chart.yaml and values.yaml from VERSION file"
+	@echo "  verify-versions        - Verify chart.yaml and values.yaml match VERSION file"
 	@echo "  help                   - Show this help message"
 	@echo ""
 	@echo "Variables:"
@@ -145,14 +183,15 @@ help:
 	@echo "  OUTPUT_DIR             - Base output directory (default: ./dist)"
 	@echo "  TAR_DIR                - Directory for tarball output (default: ./dist/tarballs)"
 	@echo ""
-	@echo "Tag mapping (using IMAGE_VERSION=$(IMAGE_VERSION)):"
-	@echo "  Alpine device plugin:  $(IMAGE_REPO):$(DEVICE_PLUGIN_TAG)"
-	@echo "  Alpine labeller:       $(IMAGE_REPO):$(LABELLER_TAG)"
-	@echo "  UBI device plugin:     $(IMAGE_REPO):$(UBI_DEVICE_PLUGIN_TAG)"
-	@echo "  UBI labeller:          $(IMAGE_REPO):$(UBI_LABELLER_TAG)"
+	@echo "Tag mapping:"
+	@echo "  Alpine device plugin:  $$(IMAGE_REPO):$$(DEVICE_PLUGIN_TAG)"
+	@echo "  Alpine labeller:       $$(IMAGE_REPO):$$(LABELLER_TAG)"
+	@echo "  UBI device plugin:     $$(IMAGE_REPO):$$(UBI_DEVICE_PLUGIN_TAG)"
+	@echo "  UBI labeller:          $$(IMAGE_REPO):$$(UBI_LABELLER_TAG)"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make all                                # Builds all with 'latest' version"
 	@echo "  make build-all IMAGE_VERSION=1.31.0.9   # Build all with version 1.31.0.9"
 	@echo "  make save-device-plugin                 # Build and save device plugin only"
 	@echo "  make clean                              # Clean up images and tar files"
+	@echo "  make update-versions                    # Update chart versions from VERSION file"
