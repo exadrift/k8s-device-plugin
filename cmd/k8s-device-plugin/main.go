@@ -85,7 +85,7 @@ func main() {
 	}
 
 	l := plugin.NewAMDGPULister(strategy, products, replicas)
-	manager := dpm.NewManager(&l)
+	manager := dpm.NewManager(l)
 
 	if pulse > 0 {
 		go func() {
