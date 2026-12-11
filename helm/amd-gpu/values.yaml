@@ -5,7 +5,7 @@ labeller:
 dp:
   image:
     repository: exadrift/k8s-device-plugin
-    tag: 0.0.4
+    tag: 0.0.5
   resources: {}
   gpuReplicas: 1
   updateStrategy:
@@ -15,7 +15,7 @@ dp:
 lbl:
   image:
     repository: exadrift/k8s-device-plugin
-    tag: labeller-0.0.4
+    tag: labeller-0.0.5
   serviceAccount:
     annotations: {}
   securityContext:

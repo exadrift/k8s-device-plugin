@@ -144,6 +144,17 @@ func (p *AMDGPUPlugin) Stop() error {
 
 var topoSIMDre = regexp.MustCompile(`simd_count\s(\d+)`)
 
+// replicaIDRe matches the "_replicaN" suffix bucketDevices appends to make
+// each replica's advertised device ID unique.
+var replicaIDRe = regexp.MustCompile(`_replica\d+$`)
+
+// physicalDeviceID strips the replica suffix from a device ID advertised by
+// ListAndWatch, resolving it back to the key used in the AMDGPUs map. PCI
+// addresses never contain "_", so the suffix is unambiguous.
+func physicalDeviceID(id string) string {
+	return replicaIDRe.ReplaceAllString(id, "")
+}
+
 func countGPUDevFromTopology(topoRootParam ...string) int {
 	topoRoot := "/sys/class/kfd/kfd"
 	if len(topoRootParam) == 1 {
@@ -254,7 +265,7 @@ func (p *AMDGPUPlugin) PreStartContainer(ctx context.Context, r *pluginapi.PreSt
 // When replicas > 1, each GPU is exposed 'replicas' times with unique device IDs.
 func bucketDevices(gpus map[string]map[string]interface{}, strategy naming.Strategy, products naming.ProductIndex, replicas int) map[string][]*pluginapi.Device {
 	buckets := make(map[string][]*pluginapi.Device)
-	
+
 	for id, device := range gpus {
 		resource := naming.ResourceName(device, strategy, products)
 		numa := int64(device["numaNode"].(int))
@@ -265,7 +276,7 @@ func bucketDevices(gpus map[string]map[string]interface{}, strategy naming.Strat
 			// Create a unique device ID by appending the replica index
 			// Format: original_id_replica_r
 			replicaID := fmt.Sprintf("%s_replica%d", id, r)
-			
+
 			buckets[resource] = append(buckets[resource], &pluginapi.Device{
 				ID:       replicaID,
 				Health:   pluginapi.Healthy,
@@ -337,13 +348,41 @@ loop:
 func (p *AMDGPUPlugin) GetPreferredAllocation(ctx context.Context, req *pluginapi.PreferredAllocationRequest) (*pluginapi.PreferredAllocationResponse, error) {
 	response := &pluginapi.PreferredAllocationResponse{}
 	for _, req := range req.ContainerRequests {
-		allocated_ids, err := p.devAllocator.Allocate(req.AvailableDeviceIDs, req.MustIncludeDeviceIDs, int(req.AllocationSize))
+		// The allocator is initialized with physical device IDs, but kubelet
+		// offers the replica IDs advertised by ListAndWatch. Translate the
+		// request onto physical IDs (deduplicated, since replicas of one GPU
+		// are the same device), then translate the preference back onto a
+		// replica ID kubelet can actually hand out.
+		replicasOf := map[string][]string{}
+		available := make([]string, 0, len(req.AvailableDeviceIDs))
+		mustInclude := make([]string, 0, len(req.MustIncludeDeviceIDs))
+		seen := map[string]bool{}
+		for _, id := range req.AvailableDeviceIDs {
+			phys := physicalDeviceID(id)
+			replicasOf[phys] = append(replicasOf[phys], id)
+			if !seen[phys] {
+				seen[phys] = true
+				available = append(available, phys)
+			}
+		}
+		for _, id := range req.MustIncludeDeviceIDs {
+			mustInclude = append(mustInclude, physicalDeviceID(id))
+		}
+
+		allocated, err := p.devAllocator.Allocate(available, mustInclude, int(req.AllocationSize))
 		if err != nil {
 			glog.Errorf("unable to get preferred allocation list. Error:%v", err)
 			return nil, fmt.Errorf("unable to get preferred allocation list. Error:%v", err)
 		}
+
+		deviceIDs := make([]string, 0, len(allocated))
+		for _, phys := range allocated {
+			if replicas, ok := replicasOf[phys]; ok && len(replicas) > 0 {
+				deviceIDs = append(deviceIDs, replicas[0])
+			}
+		}
 		resp := &pluginapi.ContainerPreferredAllocationResponse{
-			DeviceIDs: allocated_ids,
+			DeviceIDs: deviceIDs,
 		}
 		response.ContainerResponses = append(response.ContainerResponses, resp)
 	}
@@ -372,7 +411,17 @@ func (p *AMDGPUPlugin) Allocate(ctx context.Context, r *pluginapi.AllocateReques
 		for _, id := range req.DevicesIDs {
 			glog.Infof("Allocating device ID: %s", id)
 
-			for k, v := range p.AMDGPUs[id] {
+			// kubelet hands back the replica ID advertised by ListAndWatch, but
+			// AMDGPUs is keyed by the physical device ID. Strip the replica
+			// suffix or the lookup silently misses and the container would get
+			// no /dev/dri nodes at all.
+			device, ok := p.AMDGPUs[physicalDeviceID(id)]
+			if !ok {
+				glog.Warningf("No device data for allocated ID %s; only /dev/kfd will be made available to the container", id)
+				continue
+			}
+
+			for k, v := range device {
 				// Map struct previously only had 'card' and 'renderD' and only those are paths to be appended as before
 				if k != "card" && k != "renderD" {
 					continue

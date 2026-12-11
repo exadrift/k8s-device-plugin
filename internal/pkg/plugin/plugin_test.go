@@ -17,7 +17,7 @@
 package plugin
 
 import (
-	"fmt"
+	"context"
 	"reflect"
 	"testing"
 
@@ -145,5 +145,80 @@ func TestBucketDevices(t *testing.T) {
 				t.Errorf("bucketDevices() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPhysicalDeviceID(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"0000:be:00.0_replica0", "0000:be:00.0"},
+		{"0000:be:00.0_replica5", "0000:be:00.0"},
+		{"0000:be:00.0", "0000:be:00.0"},
+	}
+	for _, tt := range tests {
+		if got := physicalDeviceID(tt.in); got != tt.want {
+			t.Errorf("physicalDeviceID(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// Allocate must resolve the replica IDs kubelet hands back to the physical
+// device entries, or the container is left with only /dev/kfd and no
+// /dev/dri render nodes -- which is exactly what makes Vulkan/ROCm workloads
+// fall back to the CPU.
+func TestAllocateReplicaDevice(t *testing.T) {
+	p := &AMDGPUPlugin{
+		AMDGPUs: map[string]map[string]interface{}{
+			"0000:be:00.0": {"card": 1, "renderD": 128, "devID": "0000:be:00.0", "numaNode": 0},
+		},
+		Resource: "gpu",
+	}
+	req := &pluginapi.AllocateRequest{
+		ContainerRequests: []*pluginapi.ContainerAllocateRequest{
+			{DevicesIDs: []string{"0000:be:00.0_replica3"}},
+		},
+	}
+	resp, err := p.Allocate(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+	if len(resp.ContainerResponses) != 1 {
+		t.Fatalf("Allocate() returned %d container responses, want 1", len(resp.ContainerResponses))
+	}
+	got := map[string]string{}
+	for _, d := range resp.ContainerResponses[0].Devices {
+		got[d.ContainerPath] = d.HostPath
+	}
+	want := map[string]string{
+		"/dev/kfd":            "/dev/kfd",
+		"/dev/dri/card1":      "/dev/dri/card1",
+		"/dev/dri/renderD128": "/dev/dri/renderD128",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Allocate() devices = %v, want %v", got, want)
+	}
+}
+
+// An ID with no device data must not fabricate device specs; only the
+// unconditional /dev/kfd should be returned.
+func TestAllocateUnknownDevice(t *testing.T) {
+	p := &AMDGPUPlugin{
+		AMDGPUs:  map[string]map[string]interface{}{},
+		Resource: "gpu",
+	}
+	req := &pluginapi.AllocateRequest{
+		ContainerRequests: []*pluginapi.ContainerAllocateRequest{
+			{DevicesIDs: []string{"0000:ff:00.0_replica0"}},
+		},
+	}
+	resp, err := p.Allocate(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+	devices := resp.ContainerResponses[0].Devices
+	if len(devices) != 1 || devices[0].ContainerPath != "/dev/kfd" {
+		t.Errorf("Allocate() devices = %v, want only /dev/kfd", devices)
 	}
 }
