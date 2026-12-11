@@ -1,3 +1,5 @@
+# v0.0.6
+- updated version
 # v0.0.5
 - updated gpu passthrough logic
 # v0.0.4
